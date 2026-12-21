@@ -34,9 +34,6 @@ const roles = {
 };
 
 it.each([
-  ['post', '/orders', ['checkout']],
-  ['get', '/orders/1', ['checkout']],
-  ['post', '/orders/1/cancel', ['checkout']],
   ['get', '/reports/sales', ['reporting']],
   ['get', '/reports/top-products', ['reporting']],
   ['get', '/forecasts/restock', ['reporting']]

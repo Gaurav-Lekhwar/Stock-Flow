@@ -4,6 +4,7 @@ import { authenticate, allowRoles } from './middleware/auth.js';
 import { getProducts, postProduct } from './modules/products/product.controller.js';
 import { handleError } from './middleware/errors.js';
 import * as inventory from './modules/inventory/inventory.controller.js';
+import * as orders from './modules/orders/order.controller.js';
 
 export function createApp(pool, tokens = new Map(), logger) {
   const app = express();
@@ -36,6 +37,9 @@ export function createApp(pool, tokens = new Map(), logger) {
   api.get('/inventory/movements', allowRoles('operations'), inventory.getMovements);
   api.post('/inventory/restock', allowRoles('operations'), express.json({ limit: '64kb' }), inventory.restock);
   api.use('/orders', allowRoles('checkout'));
+  api.post('/orders', express.json({ limit: '64kb' }), orders.placeOrder);
+  api.get('/orders/:id', orders.getOrder);
+  api.post('/orders/:id/cancel', express.json({ limit: '64kb' }), orders.cancelOrder);
   api.use('/reports', allowRoles('reporting'));
   api.use('/forecasts', allowRoles('reporting'));
   api.use(handleError);

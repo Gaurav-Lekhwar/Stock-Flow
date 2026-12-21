@@ -3,7 +3,7 @@
 StockFlow will track stock and orders across warehouses for one store.
 The project includes the Express server, two internal probes and PostgreSQL
 migrations with sample categories and warehouses. Service authentication and
-permissions protect the product and inventory endpoints.
+permissions protect the product, inventory and order endpoints.
 
 ## Run with Node.js
 
@@ -46,7 +46,7 @@ clear the old value and restart again.
 
 All `/api/v1` requests require a token. Missing or invalid tokens return 401.
 A valid token without permission returns 403. Both responses include a request
-ID. Product and inventory endpoints are available.
+ID. Product, inventory and order endpoints are available.
 The internal probes `/health` and `/ready` do not require credentials.
 
 ## Product APIs
@@ -125,12 +125,79 @@ same body. A replay returns 200 with the original balance, even after later
 deliveries. Reusing a reference for a different delivery returns 409
 with code `RECEIPT_CONFLICT`.
 
+## Order APIs
+
+All three routes require the checkout token. The store authenticates shoppers,
+checks order ownership and decides whether cancellation is allowed before dispatch.
+StockFlow records merchandise totals in INR. The store handles payment and refunds.
+
+### Place an order
+
+Register and restock the products first. Save the request and its unique
+idempotency key in the store before calling StockFlow.
+
+```http
+POST /api/v1/orders
+Authorization: Bearer <checkout-token>
+Idempotency-Key: shop-8401-attempt-1
+Content-Type: application/json
+
+{
+  "externalOrderId": "shop-8401",
+  "customerRef": "C-21",
+  "warehouseId": "1",
+  "items": [{"sku": "KB-01", "quantity": 2}]
+}
+```
+
+Use one warehouse and 1–50 distinct SKUs, each with a quantity of 1–10,000.
+References and keys must be nonblank and at most 128 characters. StockFlow
+uses the registered prices, saves them on the order and calculates the total
+in PostgreSQL. A new order returns 201 and immediately deducts stock.
+
+```json
+{
+  "id": "731",
+  "externalOrderId": "shop-8401",
+  "customerRef": "C-21",
+  "warehouseId": "1",
+  "status": "CONFIRMED",
+  "totalAmount": "1598.00",
+  "items": [{"sku": "KB-01", "quantity": 2, "unitPrice": "799.00"}],
+  "createdAt": "2026-12-21T08:00:00.000Z",
+  "cancelledAt": null
+}
+```
+
+If any item lacks stock, the entire checkout rolls back with 409
+`INSUFFICIENT_STOCK`. An unknown warehouse or SKU returns 404.
+If the response is lost, retry the same payload with the same key.
+A matching retry returns 200 with the current order, including any cancellation.
+Changing the order or reusing its external ID with another key returns 409
+`KEY_CONFLICT`. Check the returned status before charging the customer.
+
+### Retrieve or cancel
+
+Use the returned StockFlow ID in `GET /api/v1/orders/731` to retrieve the
+order and its original line prices. To cancel the entire order, send
+
+```http
+POST /api/v1/orders/731/cancel
+Authorization: Bearer <checkout-token>
+Content-Type: application/json
+
+{}
+```
+
+Cancellation returns 200 with status `CANCELLED` and a cancellation timestamp.
+It restores stock once. Retrying the cancellation returns the same result.
+
 ## Integration tests
 
 To run PostgreSQL integration tests with `npm test`, set `TEST_DATABASE_URL`
 in the shell to the application connection for a disposable, migrated and
 seeded database whose name ends in `_test`. The product test rolls back its
-inserts. The inventory test commits uniquely named test records to verify
+inserts. The inventory and order tests commit uniquely named test records to verify
 concurrent writes across connections. Those records remain in the test database.
 
 ## Run the local stack

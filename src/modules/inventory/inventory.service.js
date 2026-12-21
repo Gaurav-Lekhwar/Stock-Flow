@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { setTimeout as wait } from 'node:timers/promises';
+import { runTransaction } from '../../config/transaction.js';
 import { ApiError } from '../../middleware/errors.js';
 import * as inventory from './inventory.repository.js';
 
@@ -70,55 +70,13 @@ async function receive(client, data, hash) {
   return { receiptId, balanceAfter, created: true };
 }
 
-async function saveReceipt(pool, data, hash) {
-  const client = await pool.connect();
-  let committing = false;
-  let discard = false;
-
-  try {
-    await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
-    const result = await receive(client, data, hash);
-    committing = true;
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    // A dropped connection during COMMIT can leave the outcome unknown.
-    if (committing && !canRetry(error)) {
-      discard = true;
-      return null;
-    }
-
-    try {
-      await client.query('ROLLBACK');
-    } catch {
-      discard = true;
-    }
-    throw error;
-  } finally {
-    client.release(discard);
-  }
-}
-
-function canRetry(error) {
-  // PostgreSQL deadlock or serialization failure.
-  return error.code === '40P01' || error.code === '40001';
-}
-
 export async function restock(pool, data) {
   const fields = [data.receiptRef, data.warehouseId, data.sku, data.quantity];
   const hash = createHash('sha256').update(JSON.stringify(fields)).digest('hex');
+  const result = await runTransaction(pool, client => receive(client, data, hash));
+  if (result) return result;
 
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    try {
-      const result = await saveReceipt(pool, data, hash);
-      if (result) return result;
-
-      const receipt = await inventory.findReceipt(pool, data.receiptRef);
-      if (receipt) return replay(receipt, hash);
-      throw new ApiError(503, 'RECEIPT_UNCONFIRMED', 'Retry with the same receipt reference');
-    } catch (error) {
-      if (!canRetry(error) || attempt === 3) throw error;
-      await wait(10 + Math.random() * 40);
-    }
-  }
+  const receipt = await inventory.findReceipt(pool, data.receiptRef);
+  if (receipt) return replay(receipt, hash);
+  throw new ApiError(503, 'RECEIPT_UNCONFIRMED', 'Retry with the same receipt reference');
 }
