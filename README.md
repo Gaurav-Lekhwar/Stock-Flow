@@ -1,8 +1,8 @@
 # StockFlow API
 
 StockFlow will track stock and orders across warehouses for one store.
-This first setup includes the Express server and two internal probes.
-Business routes, migrations, and authentication are still to come.
+The project includes the Express server, two internal probes and PostgreSQL
+migrations. Business routes, authentication and seed data are still to come.
 
 ## Run with Node.js
 
@@ -23,11 +23,13 @@ and defaults. The tests use a simulated database connection.
 ## Run the local stack
 
 With Docker Desktop running, copy `.env.example` to `.env` if needed.
-Replace both Compose password placeholders with distinct local secrets.
+Replace all three Compose password placeholders with distinct long alphanumeric secrets.
 Run these commands from the repository root with the Node development server stopped.
 
 ```sh
-docker compose up -d --build
+docker compose up -d postgres redis
+docker compose run --rm --build migrate
+docker compose up -d --build app
 docker compose ps
 docker compose logs app
 ```
@@ -46,3 +48,38 @@ Run `docker compose down` to stop the stack and retain the database volume.
 | GET /ready | 200 when PostgreSQL answers a query, otherwise 503 |
 
 Redis is reserved for future reporting and has no effect on readiness.
+
+## Database migrations
+
+The Compose command above runs migrations in a separate container so the API
+only receives the application credentials. Run it again after adding migrations.
+The first migration creates categories, warehouses, products, inventory,
+orders, order items, receipts and stock movements. It leaves all eight tables empty.
+
+For a PostgreSQL installation outside Docker, create an empty database and set
+`APP_DB_PASSWORD` and `MIGRATION_DB_PASSWORD` in your shell. Run
+`psql -U postgres -d stockflow -v ON_ERROR_STOP=1 -f database/init.sql` once
+to create the roles. Copy `.env.migration.example` to `.env.migration`, set
+the migration URL, and run `npm run db:migrate`. Keep the application URL in
+`.env` separate.
+
+If an older setup already created the stockflow role, run only the last three
+lines of `database/init.sql` in an administrator psql session connected to the
+target database with `MIGRATION_DB_PASSWORD` set in its environment.
+
+Add new SQL files under `database/migrations` using the next number, such as
+`002_add_index.sql`. The runner locks the migration process, applies pending
+files in filename order and records them in `schema_migrations`. A failure
+rolls back the entire pending batch. Leave applied files unchanged.
+
+### Test the schema
+
+Use a separate, empty database named `stockflow_test`. Grant the existing
+stockflow_migrator role CREATE on its public schema, point the migration URL
+at that database and run the migrations. Then run
+
+```sh
+psql -U stockflow_migrator -d stockflow_test -v ON_ERROR_STOP=1 -f tests/schema.sql
+```
+
+The script checks constraints and permissions and rolls back the test rows.

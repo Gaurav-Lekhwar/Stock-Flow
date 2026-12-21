@@ -13,12 +13,23 @@ services:
       postgres:
         condition: service_healthy
 
+  migrate:
+    profiles: ["tools"]
+    build: .
+    command: npm run db:migrate
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://stockflow_migrator:${MIGRATION_DB_PASSWORD}@postgres:5432/stockflow
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   postgres:
     image: postgres:17-bookworm
     environment:
       POSTGRES_DB: stockflow
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
+      MIGRATION_DB_PASSWORD: ${MIGRATION_DB_PASSWORD:?Set MIGRATION_DB_PASSWORD in .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./database/init.sql:/docker-entrypoint-initdb.d/01-role.sql:ro
