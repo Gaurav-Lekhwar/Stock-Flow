@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import express from 'express';
+import { setupDocs } from './docs/swagger.js';
 import { authenticate, allowRoles } from './middleware/auth.js';
 import { getProducts, postProduct } from './modules/products/product.controller.js';
 import { handleError } from './middleware/errors.js';
@@ -19,6 +20,7 @@ export function createApp(pool, tokens = new Map(), logger, redis = null) {
     next();
   });
 
+  setupDocs(app);
   app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
   app.get('/ready', async (_req, res) => {

@@ -22,6 +22,28 @@ run without file watching. For a local PostgreSQL instance, set
 Without a URL, the PostgreSQL driver uses its standard PG environment variables
 and defaults. The default tests use a simulated database connection and test tokens.
 
+## Interactive API documentation
+
+Start the API with `npm run dev` or Docker Compose, then open
+[Swagger UI](http://127.0.0.1:3000/docs/). If you changed the port, use that
+port in the URL. The documentation and health checks open without a token.
+
+1. Expand **Health** and run `GET /health` with **Try it out** and **Execute**.
+2. Select **Authorize** and paste a local service token without the `Bearer`
+   prefix. Swagger UI adds the prefix. Each operation lists the role it needs.
+3. Try `GET /api/v1/products` with the operations or checkout token. Use
+   **Logout** in the authorization dialog before switching roles.
+
+**Execute sends a real request to this API.** Use a disposable database for
+writes. Replace example IDs with values from your database. For a new checkout,
+choose a unique `Idempotency-Key` and `externalOrderId`. Keep both unchanged
+when retrying the same order.
+
+The [OpenAPI 3.0.3 source](src/docs/openapi.yaml) is also served as
+[YAML](http://127.0.0.1:3000/openapi.yaml) and
+[JSON](http://127.0.0.1:3000/openapi.json) for import into other tools.
+Restart the server after editing the YAML file.
+
 ## Service authentication
 
 Generate a different random token for each role. Run this command three times
