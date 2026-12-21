@@ -12,7 +12,9 @@
     "db:seed": "node --env-file-if-exists=.env.migration database/seed.js",
     "start": "node --env-file-if-exists=.env src/server.js",
     "dev": "node --env-file-if-exists=.env --watch src/server.js",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:e2e": "node tests/checkout.e2e.js",
+    "test:integration": "vitest run --config tests/integration.config.js"
   },
   "dependencies": {
     "express": "^5.3.0",

@@ -1,0 +1,17 @@
+# Use with compose.yaml and a separate project name to isolate the test volume.
+services:
+  postgres:
+    environment:
+      POSTGRES_DB: stockflow_test
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "stockflow_test"]
+  migrate:
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://stockflow_migrator:${MIGRATION_DB_PASSWORD}@postgres:5432/stockflow_test
+  app:
+    build:
+      target: test
+    environment:
+      PGDATABASE: stockflow_test
+      TEST_DATABASE_URL: postgresql://stockflow:${APP_DB_PASSWORD}@postgres:5432/stockflow_test
+      TEST_REDIS_URL: redis://redis:6379/14

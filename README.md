@@ -406,7 +406,52 @@ uses a unique Redis key prefix. It prints JSON and leaves the recorded results
 unchanged. The two benchmark URLs can also go in the ignored `.env.benchmark`
 file for subsequent runs.
 
+## Database relationships
+
+```mermaid
+erDiagram
+    categories ||--o{ products : groups
+    warehouses ||--o{ inventory : holds
+    products ||--o{ inventory : tracks
+    warehouses ||--o{ receipts : receives
+    products ||--o{ receipts : identifies
+    warehouses ||--o{ orders : fulfills
+    orders ||--|{ order_items : contains
+    products ||--o{ order_items : identifies
+    products ||--o{ stock_movements : affects
+    warehouses ||--o{ stock_movements : records
+    receipts o|--|| stock_movements : restock
+    orders o|--o{ stock_movements : sale_or_return
+```
+
+Inventory has one row per warehouse and product after the first receipt.
+Each movement references either a receipt or an order. A cancellation restores
+the original quantities without changing the saved line prices.
+
 ## Integration tests
+
+### Local verification results
+
+Verified with Node.js 22.24.0, PostgreSQL 17.12 and Redis 7.4.11 in Docker.
+These results describe one isolated run with synthetic data.
+
+| Check | Observed result |
+| --- | --- |
+| Automated suite | 122 tests passed across 13 files with no skips, including 9 integration tests |
+| Live HTTP checkout | Stock went from 0 to 10 to 8 and back to 10. Retrying recovered the same order ID and repeating cancellation produced one return. |
+| Concurrent checkout | 100 requests for 10 units produced 10 confirmations, 90 stock conflicts and 10 sale movements. |
+| Redis outage | The live checkout, reports and cancellation passed with the Redis container stopped. |
+| Restart | All three services restarted. Readiness returned 200 and rerunning migrations and seeds preserved the data. |
+| Backup restore | All 188 rows in the eight business tables and migration history matched. Both databases reconciled with 30 orders, 20 receipts, 62 movements and 102 units on hand. |
+| Runtime image | Health, Swagger and OpenAPI returned 200. A product request without a token returned 401. |
+
+The store and payment failure are simulated. A real store must persist the
+pending order and key before checkout, check shopper ownership, handle payments
+and prevent dispatch while payment or cancellation is uncertain. Live store
+credentials, payment webhooks and production infrastructure were outside this
+run. A short synthetic test cannot establish production capacity.
+
+### Run the integration suite
 
 To run PostgreSQL integration tests with `npm test`, set `TEST_DATABASE_URL`
 in the shell to the application connection for a disposable, migrated and
@@ -416,6 +461,68 @@ concurrent writes across connections. Those records remain in the test database.
 Set `TEST_REDIS_URL` as well to run the live cache test with a disposable Redis
 instance. It creates a test product and orders, checks cache hits and invalidation,
 then disconnects the Redis client to test PostgreSQL fallback.
+
+### Verify the running stack
+
+Use the following PowerShell commands from the project root with Docker Desktop
+running. Configure the three database passwords and three service tokens in
+`.env` first. Use alphanumeric passwords in the Compose connection URLs.
+Choose a free port and keep the separate project name so that the tests use
+their own containers and data volume.
+
+```powershell
+$env:PORT = '31746'
+$stack = @('-p', 'stockflowcheck', '-f', 'compose.yaml', '-f', 'compose.test.yaml')
+docker compose @stack up -d --wait postgres redis
+docker compose @stack build migrate app
+docker compose @stack run --rm migrate
+docker compose @stack run --rm migrate npm run db:seed
+docker compose @stack up -d app
+docker compose @stack exec -T app npm run test:e2e
+docker compose @stack exec -T app npm run test:integration
+docker compose @stack exec -T app npm test
+```
+
+The test image includes Vitest and the tests. The normal runtime image keeps
+production dependencies only. The integration command requires a database
+ending in `_test`. The end-to-end command runs against the live server inside
+the test container and expects `stockflow_test`. Run it without other writers
+because it compares warehouse totals before and after checkout.
+
+The simulated store registers a keyboard, receives ten units twice with one
+receipt reference, orders two and discards the first response body. It retries
+with the saved request, verifies the order ID, then simulates a payment decline
+and repeats the cancellation. Stock should return from eight to ten with
+exactly one SALE and one RETURN. The test also checks reporting and forecasts.
+
+### Restart and restore drill
+
+Continue with the same isolated project. The check below compares balances
+with movement history, receipts with restocks, and orders with their items,
+sales and returns. A mismatch stops the SQL script with an error.
+
+```powershell
+Get-Content -Raw tests/reconcile.sql | docker compose @stack exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d stockflow_test
+docker compose @stack restart postgres redis app
+docker compose @stack up -d --wait postgres redis
+docker compose @stack run --rm migrate
+docker compose @stack run --rm migrate npm run db:seed
+Invoke-RestMethod "http://127.0.0.1:$env:PORT/ready"
+docker compose @stack exec -T postgres pg_dump -U postgres -Fc -f /tmp/stockflow.dump stockflow_test
+docker compose @stack exec -T postgres createdb -U postgres stockflow_restore_test
+docker compose @stack exec -T postgres pg_restore -U postgres --exit-on-error -d stockflow_restore_test /tmp/stockflow.dump
+Get-Content -Raw tests/reconcile.sql | docker compose @stack exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d stockflow_restore_test
+```
+
+Use a fresh restore database name on each run. Compare the two summaries.
+The dump in the test container is temporary. For a real backup, store the
+archive separately, restore into an empty database with the roles provisioned
+and verify the results before switching traffic. Keep writes paused during
+cutover and use a fresh Redis database to avoid serving pre-restore reports.
+If verification fails, keep the original database and investigate the mismatch.
+
+Stop the test stack with `docker compose @stack down`. This retains the test
+volume. Close the PowerShell session to clear the temporary port setting.
 
 ## Run the local stack
 
@@ -467,7 +574,7 @@ lines of `database/init.sql` in an administrator psql session connected to the
 target database with `MIGRATION_DB_PASSWORD` set in its environment.
 
 Add new SQL files under `database/migrations` using the next number, such as
-`002_add_index.sql`. The runner locks the migration process, applies pending
+`003_add_index.sql`. The runner locks the migration process, applies pending
 files in filename order and records them in `schema_migrations`. A failure
 rolls back the entire pending batch. Leave applied files unchanged.
 
