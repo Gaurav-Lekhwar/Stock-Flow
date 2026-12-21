@@ -2,7 +2,8 @@
 
 StockFlow will track stock and orders across warehouses for one store.
 The project includes the Express server, two internal probes and PostgreSQL
-migrations. Business routes, authentication and seed data are still to come.
+migrations with sample categories and warehouses. Business routes and authentication
+are still to come.
 
 ## Run with Node.js
 
@@ -29,6 +30,7 @@ Run these commands from the repository root with the Node development server sto
 ```sh
 docker compose up -d postgres redis
 docker compose run --rm --build migrate
+docker compose run --rm migrate npm run db:seed
 docker compose up -d --build app
 docker compose ps
 docker compose logs app
@@ -83,3 +85,18 @@ psql -U stockflow_migrator -d stockflow_test -v ON_ERROR_STOP=1 -f tests/schema.
 ```
 
 The script checks constraints and permissions and rolls back the test rows.
+
+## Seed categories and warehouses
+
+After running migrations, use `npm run db:seed` locally with the same
+`.env.migration` file. With Docker, run
+`docker compose run --rm --build migrate npm run db:seed`.
+
+The seed adds Keyboards, Mice, Monitors, Headphones and Cables, plus warehouses
+in Delhi, Mumbai and Bengaluru. It skips existing names, preserves warehouse
+locations and leaves inventory untouched. Both lists are saved together.
+
+The command prints all categories and warehouses with their actual IDs.
+Use these IDs for `categoryId` and `warehouseId` in API requests. To save
+the lists as JSON for a local integration, run
+`npm run --silent db:seed > .env.stockflow-ids.json`.

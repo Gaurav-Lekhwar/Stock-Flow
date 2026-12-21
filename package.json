@@ -8,6 +8,7 @@
   },
   "scripts": {
     "db:migrate": "node --env-file-if-exists=.env.migration database/migrate.js",
+    "db:seed": "node --env-file-if-exists=.env.migration database/seed.js",
     "start": "node --env-file-if-exists=.env src/server.js",
     "dev": "node --env-file-if-exists=.env --watch src/server.js",
     "test": "vitest run"
