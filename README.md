@@ -3,7 +3,7 @@
 StockFlow will track stock and orders across warehouses for one store.
 The project includes the Express server, two internal probes and PostgreSQL
 migrations with sample categories and warehouses. Service authentication and
-permissions are in place. Business handlers are still to come.
+permissions protect the product creation and listing endpoints.
 
 ## Run with Node.js
 
@@ -20,7 +20,7 @@ Open [the health check](http://127.0.0.1:3000/health). Use `npm start` to
 run without file watching. For a local PostgreSQL instance, set
 `DATABASE_URL` in `.env` to a database you can access.
 Without a URL, the PostgreSQL driver uses its standard PG environment variables
-and defaults. The tests use a simulated database connection and test tokens.
+and defaults. The default tests use a simulated database connection and test tokens.
 
 ## Service authentication
 
@@ -46,8 +46,53 @@ clear the old value and restart again.
 
 All `/api/v1` requests require a token. Missing or invalid tokens return 401.
 A valid token without permission returns 403. Both responses include a request
-ID. Authorized requests still return 404 until the business handlers are added.
+ID. Only the product endpoints currently have business handlers.
 The internal probes `/health` and `/ready` do not require credentials.
+
+## Product APIs
+
+Run migrations and seed the categories first. Use a category ID from the seed
+output. Only operations can create products.
+
+```http
+POST /api/v1/products
+Authorization: Bearer <operations-token>
+Content-Type: application/json
+
+{"sku":"KB-01","name":"USB Keyboard","categoryId":"1","price":"799.00"}
+```
+
+Success returns 201 with the product and its generated ID. IDs and INR prices
+are returned as strings. Send positive prices with up to two decimal places.
+SKUs allow 1–64 uppercase letters, digits, underscores or hyphens. Invalid input
+returns 400, an unknown category returns 404 and duplicate SKUs return 409
+with code `DUPLICATE_SKU`. If the response is lost, look up the exact SKU
+with `GET /api/v1/products?sku=KB-01`.
+
+Checkout and operations can list products.
+
+```http
+GET /api/v1/products?categoryId=1&name=keyboard&minPrice=500&maxPrice=1000&limit=25
+Authorization: Bearer <checkout-token>
+```
+
+The name filter matches a case-insensitive substring. Price bounds are inclusive.
+Results use ascending ID order with 25 products per page by default and at most
+100. Keep the filters unchanged and pass the returned `nextCursor` as `afterId`
+to get the next page. A null cursor means the list is complete.
+
+```json
+{
+  "items": [
+    {"id":"1","sku":"KB-01","name":"USB Keyboard","categoryId":"1","price":"799.00"}
+  ],
+  "nextCursor": null
+}
+```
+
+To include the PostgreSQL integration test in `npm test`, set `TEST_DATABASE_URL`
+in the shell to the application connection for a migrated, seeded database
+whose name ends in `_test`. The test rolls back the inserted products.
 
 ## Run the local stack
 

@@ -34,8 +34,6 @@ const roles = {
 };
 
 it.each([
-  ['get', '/products', ['checkout', 'operations']],
-  ['post', '/products', ['operations']],
   ['get', '/inventory', ['checkout', 'operations']],
   ['get', '/inventory/low-stock', ['operations']],
   ['get', '/inventory/movements', ['operations']],
@@ -73,13 +71,13 @@ it('accepts a previous token only while configured', async () => {
   const oldToken = 'd'.repeat(64);
   const tokens = loadTokens({ ...env, OPS_TOKEN_PREVIOUS: oldToken });
   const rotatingApp = createApp(null, tokens);
-  rotatingApp.post('/api/v1/products', (req, res) => res.sendStatus(204));
+  rotatingApp.post('/api/v1/inventory/restock', (req, res) => res.sendStatus(204));
 
   for (const token of [oldToken, env.OPS_TOKEN]) {
-    await request(rotatingApp).post('/api/v1/products')
+    await request(rotatingApp).post('/api/v1/inventory/restock')
       .set('Authorization', 'Bearer ' + token).expect(204);
   }
-  await request(app).post('/api/v1/products')
+  await request(app).post('/api/v1/inventory/restock')
     .set('Authorization', 'Bearer ' + oldToken).expect(401);
 });
 

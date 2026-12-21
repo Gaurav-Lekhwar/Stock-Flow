@@ -15,7 +15,7 @@ pool.on('error', (error) => {
   logger.error({ code: error.code }, 'Idle PostgreSQL connection failed');
 });
 
-const server = createApp(pool, tokens).listen(env.PORT, env.HOST, () => {
+const server = createApp(pool, tokens, logger).listen(env.PORT, env.HOST, () => {
   logger.info({ host: env.HOST, port: env.PORT }, 'StockFlow listening');
 });
 
