@@ -6,6 +6,7 @@ services:
     environment:
       HOST: 0.0.0.0
       PGHOST: postgres
+      REDIS_URL: redis://redis:6379
       PGDATABASE: stockflow
       PGUSER: stockflow
       PGPASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}

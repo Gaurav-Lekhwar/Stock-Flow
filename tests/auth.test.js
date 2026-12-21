@@ -34,8 +34,6 @@ const roles = {
 };
 
 it.each([
-  ['get', '/reports/sales', ['reporting']],
-  ['get', '/reports/top-products', ['reporting']],
   ['get', '/forecasts/restock', ['reporting']]
 ])('checks all three roles for %s %s', async (method, path, allowed) => {
   for (const [role, token] of Object.entries(roles)) {

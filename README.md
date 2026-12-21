@@ -3,7 +3,7 @@
 StockFlow will track stock and orders across warehouses for one store.
 The project includes the Express server, two internal probes and PostgreSQL
 migrations with sample categories and warehouses. Service authentication and
-permissions protect the product, inventory and order endpoints.
+permissions protect the product, inventory, order and reporting endpoints.
 
 ## Run with Node.js
 
@@ -46,7 +46,7 @@ clear the old value and restart again.
 
 All `/api/v1` requests require a token. Missing or invalid tokens return 401.
 A valid token without permission returns 403. Both responses include a request
-ID. Product, inventory and order endpoints are available.
+ID. Product, inventory, order and reporting endpoints are available.
 The internal probes `/health` and `/ready` do not require credentials.
 
 ## Product APIs
@@ -192,6 +192,54 @@ Content-Type: application/json
 Cancellation returns 200 with status `CANCELLED` and a cancellation timestamp.
 It restores stock once. Retrying the cancellation returns the same result.
 
+## Sales reports
+
+Use the reporting token for both endpoints. Dates are UTC. The range includes
+`from` and excludes `to`, so the example below covers December 1 and 2.
+Request 1–90 days and omit `warehouseId` to include every warehouse.
+Reports count confirmed orders by creation date. A later cancellation removes
+the sale from its original date.
+
+```http
+GET /api/v1/reports/sales?from=2026-12-01&to=2026-12-03&warehouseId=1
+Authorization: Bearer <reporting-token>
+```
+
+Each order contributes its merchandise total once. INR amounts are decimal
+strings and days without sales appear with zero revenue.
+
+```json
+{
+  "days": [
+    {"date":"2026-12-01","orderCount":1,"revenue":"1598.00"},
+    {"date":"2026-12-02","orderCount":0,"revenue":"0.00"}
+  ],
+  "totalRevenue":"1598.00"
+}
+```
+
+```http
+GET /api/v1/reports/top-products?from=2026-12-01&to=2026-12-03&limit=5
+Authorization: Bearer <reporting-token>
+```
+
+The response contains `items` with `sku`, `name` and `units`. Products with
+more units sold come first. Ties use ascending SKU order. The default limit
+is 10 and the maximum is 50.
+
+### Redis caching
+
+Compose connects the API to its internal Redis service. When running Node
+directly, set `REDIS_URL=redis://127.0.0.1:6379` for a local Redis server
+or leave it blank to use PostgreSQL alone.
+
+Only daily sales are cached. Entries expire after 30 seconds and are separate
+for each date range and warehouse selection. Successful checkouts and
+cancellations change the cache generation so the next read gets fresh totals.
+Redis commands time out after 200 ms. If Redis is unavailable, reports use
+PostgreSQL and checkout can continue. If invalidation fails, a cached result
+can remain stale until it expires.
+
 ## Integration tests
 
 To run PostgreSQL integration tests with `npm test`, set `TEST_DATABASE_URL`
@@ -199,6 +247,9 @@ in the shell to the application connection for a disposable, migrated and
 seeded database whose name ends in `_test`. The product test rolls back its
 inserts. The inventory and order tests commit uniquely named test records to verify
 concurrent writes across connections. Those records remain in the test database.
+Set `TEST_REDIS_URL` as well to run the live cache test with a disposable Redis
+instance. It creates a test product and orders, checks cache hits and invalidation,
+then disconnects the Redis client to test PostgreSQL fallback.
 
 ## Run the local stack
 
@@ -229,7 +280,7 @@ Run `docker compose down` to stop the stack and retain the database volume.
 | GET /health | 200 while the server is running |
 | GET /ready | 200 when PostgreSQL answers a query, otherwise 503 |
 
-Redis is reserved for future reporting and has no effect on readiness.
+Redis availability does not affect readiness.
 
 ## Database migrations
 

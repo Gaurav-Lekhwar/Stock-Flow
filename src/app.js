@@ -5,9 +5,11 @@ import { getProducts, postProduct } from './modules/products/product.controller.
 import { handleError } from './middleware/errors.js';
 import * as inventory from './modules/inventory/inventory.controller.js';
 import * as orders from './modules/orders/order.controller.js';
+import * as reports from './modules/reports/report.controller.js';
 
-export function createApp(pool, tokens = new Map(), logger) {
+export function createApp(pool, tokens = new Map(), logger, redis = null) {
   const app = express();
+  app.locals.redis = redis;
   app.locals.pool = pool;
   app.locals.logger = logger;
   app.disable('x-powered-by');
@@ -41,6 +43,8 @@ export function createApp(pool, tokens = new Map(), logger) {
   api.get('/orders/:id', orders.getOrder);
   api.post('/orders/:id/cancel', express.json({ limit: '64kb' }), orders.cancelOrder);
   api.use('/reports', allowRoles('reporting'));
+  api.get('/reports/sales', reports.getSales);
+  api.get('/reports/top-products', reports.getTopProducts);
   api.use('/forecasts', allowRoles('reporting'));
   api.use(handleError);
 
