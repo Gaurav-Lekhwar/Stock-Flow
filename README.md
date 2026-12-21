@@ -304,6 +304,86 @@ means more history is needed. Stockouts can hide demand and promotions can
 distort short trends. Review incoming deliveries and lead times before buying.
 The endpoint never orders goods or changes stock.
 
+## Performance benchmarks
+
+This local run used Node.js 22.23.2 and PostgreSQL 18 on Windows, with Redis
+7.0.15 in Ubuntu on WSL. The [recorded results](benchmarks/results.json)
+include all five SQL timings per variant and the median runs' query plans.
+These measurements describe synthetic workloads on one machine.
+
+### Customer order history
+
+The benchmark generates 100,000 order headers across 100 customers and three
+warehouses in a separate schema. It copies the orders table's indexes and
+column definitions. PostgreSQL's LIKE does not copy foreign keys. After
+ANALYZE and a warm-up, it times the following query five times with
+EXPLAIN (ANALYZE, BUFFERS), adds the index and repeats. Both versions returned
+the same 25 rows from 1,000 matches.
+
+```sql
+SELECT id, created_at FROM orders
+WHERE customer_ref = 'C-21'
+ORDER BY created_at DESC, id DESC LIMIT 25;
+
+CREATE INDEX orders_customer_history
+ON orders (customer_ref, created_at DESC, id DESC);
+```
+
+| Measurement | Existing indexes | With customer history index |
+| --- | ---: | ---: |
+| Median query execution | 11.546 ms | 0.029 ms |
+| Plan | Sequential scan | Index only scan, 25 heap fetches |
+| Sort | Top-N heapsort | None |
+| Shared buffer hits / reads | 2,212 / 0 | 29 / 0 |
+| Median insert time for 1,000 rows | 16.479 ms | 20.533 ms |
+
+Insert timings used five successive batches on separate copies starting at
+100,000 rows. They exclude commit time and the rest of checkout. The additional
+index used 3.89 MiB and increased median batch time by 24.6%. No current API
+queries customer history this way, so the index stays in the benchmark only.
+Revisit it if customer history becomes a frequent read.
+
+### Sales API with and without Redis
+
+The benchmark makes authenticated HTTP requests to the Express app on loopback.
+Four clients repeatedly request the same 90-day report for five seconds per
+mode after warm-up. The client and server share a Node process. Every response
+must match the initial 90-day report with INR 25,950,000.00 in sales.
+
+| Measurement | PostgreSQL directly | Warm Redis cache |
+| --- | ---: | ---: |
+| Successful requests | 358 | 2,665 |
+| Failed requests | 0 | 0 |
+| Requests per second | 71 | 532 |
+| Median response time | 53.24 ms | 6.32 ms |
+| 95th percentile response time | 69.25 ms | 15.24 ms |
+| Database queries during timed run | 358 | 0 |
+
+This measures repeated reads within one 30-second cache lifetime. Different
+date ranges, concurrent checkouts and cache misses can change the results.
+
+### Repeat the benchmark
+
+Use a separate PostgreSQL database named `stockflow_benchmark`. On a local
+cluster with the StockFlow roles already provisioned, create the database
+with `stockflow_migrator` as its owner. Run the following in a fresh
+PowerShell session after replacing the password placeholder.
+
+```powershell
+createdb -U postgres -O stockflow_migrator stockflow_benchmark
+$env:BENCHMARK_DATABASE_URL = 'postgresql://stockflow_migrator:YOUR_PASSWORD@127.0.0.1:5432/stockflow_benchmark'
+$env:MIGRATION_DATABASE_URL = $env:BENCHMARK_DATABASE_URL
+npm run db:migrate
+$env:BENCHMARK_REDIS_URL = 'redis://127.0.0.1:6379/13'
+npm run benchmark
+```
+
+Omit `BENCHMARK_REDIS_URL` for the SQL comparison alone. The runner checks
+the database name ends in `_benchmark`, creates and drops its own schema and
+uses a unique Redis key prefix. It prints JSON and leaves the recorded results
+unchanged. The two benchmark URLs can also go in the ignored `.env.benchmark`
+file for subsequent runs.
+
 ## Integration tests
 
 To run PostgreSQL integration tests with `npm test`, set `TEST_DATABASE_URL`
