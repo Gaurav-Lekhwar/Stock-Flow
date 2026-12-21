@@ -2,8 +2,10 @@ import pg from 'pg';
 import pino from 'pino';
 import { createApp } from './app.js';
 import { env } from './config/env.js';
+import { loadTokens } from './config/tokens.js';
 
-const logger = pino();
+const tokens = loadTokens(process.env);
+const logger = pino({ redact: ['req.headers.authorization', 'headers.authorization'] });
 const pool = new pg.Pool({
   connectionString: env.DATABASE_URL,
   connectionTimeoutMillis: 2000,
@@ -13,7 +15,7 @@ pool.on('error', (error) => {
   logger.error({ code: error.code }, 'Idle PostgreSQL connection failed');
 });
 
-const server = createApp(pool).listen(env.PORT, env.HOST, () => {
+const server = createApp(pool, tokens).listen(env.PORT, env.HOST, () => {
   logger.info({ host: env.HOST, port: env.PORT }, 'StockFlow listening');
 });
 

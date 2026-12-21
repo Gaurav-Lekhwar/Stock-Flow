@@ -9,6 +9,12 @@ services:
       PGDATABASE: stockflow
       PGUSER: stockflow
       PGPASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
+      CHECKOUT_TOKEN: ${CHECKOUT_TOKEN:-}
+      OPS_TOKEN: ${OPS_TOKEN:-}
+      REPORT_TOKEN: ${REPORT_TOKEN:-}
+      CHECKOUT_TOKEN_PREVIOUS: ${CHECKOUT_TOKEN_PREVIOUS:-}
+      OPS_TOKEN_PREVIOUS: ${OPS_TOKEN_PREVIOUS:-}
+      REPORT_TOKEN_PREVIOUS: ${REPORT_TOKEN_PREVIOUS:-}
     depends_on:
       postgres:
         condition: service_healthy

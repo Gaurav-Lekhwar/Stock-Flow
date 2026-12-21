@@ -2,12 +2,13 @@
 
 StockFlow will track stock and orders across warehouses for one store.
 The project includes the Express server, two internal probes and PostgreSQL
-migrations with sample categories and warehouses. Business routes and authentication
-are still to come.
+migrations with sample categories and warehouses. Service authentication and
+permissions are in place. Business handlers are still to come.
 
 ## Run with Node.js
 
-Use Node.js 22.13 or later and npm. From the repository root, run
+Use Node.js 22.13 or later and npm. Copy `.env.example` to `.env` if needed
+and configure the three service tokens below before starting the API.
 
 ```sh
 npm ci
@@ -16,15 +17,43 @@ npm run dev
 ```
 
 Open [the health check](http://127.0.0.1:3000/health). Use `npm start` to
-run without file watching. For a local PostgreSQL instance, copy
-`.env.example` to `.env` and set `DATABASE_URL` to a database you can access.
+run without file watching. For a local PostgreSQL instance, set
+`DATABASE_URL` in `.env` to a database you can access.
 Without a URL, the PostgreSQL driver uses its standard PG environment variables
-and defaults. The tests use a simulated database connection.
+and defaults. The tests use a simulated database connection and test tokens.
+
+## Service authentication
+
+Generate a different random token for each role. Run this command three times
+and paste each result into the corresponding variable in your local `.env`.
+
+```sh
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
+| Variable | Allowed actions |
+| --- | --- |
+| CHECKOUT_TOKEN | Read products and balances, place, read and cancel orders |
+| OPS_TOKEN | Read and register products, read inventory and movements, restock |
+| REPORT_TOKEN | Read reports and forecasts |
+
+The server requires three distinct tokens of at least 32 characters.
+Keep tokens on trusted servers. Send `Authorization: Bearer <service-token>`
+over HTTPS outside local development. Never put tokens in URLs.
+To rotate a token, move its old value to the matching variable ending in
+`_PREVIOUS`, set the new value and restart the API. Once callers switch,
+clear the old value and restart again.
+
+All `/api/v1` requests require a token. Missing or invalid tokens return 401.
+A valid token without permission returns 403. Both responses include a request
+ID. Authorized requests still return 404 until the business handlers are added.
+The internal probes `/health` and `/ready` do not require credentials.
 
 ## Run the local stack
 
 With Docker Desktop running, copy `.env.example` to `.env` if needed.
-Replace all three Compose password placeholders with distinct long alphanumeric secrets.
+Configure the three service tokens above and replace all three Compose password
+placeholders with distinct long alphanumeric secrets.
 Run these commands from the repository root with the Node development server stopped.
 
 ```sh
