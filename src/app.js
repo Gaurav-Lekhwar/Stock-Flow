@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import express from 'express';
 import { authenticate, allowRoles } from './middleware/auth.js';
-import { getProducts, postProduct, productError } from './modules/products/product.controller.js';
+import { getProducts, postProduct } from './modules/products/product.controller.js';
+import { handleError } from './middleware/errors.js';
+import * as inventory from './modules/inventory/inventory.controller.js';
 
 export function createApp(pool, tokens = new Map(), logger) {
   const app = express();
@@ -29,14 +31,14 @@ export function createApp(pool, tokens = new Map(), logger) {
 
   api.get('/products', allowRoles('checkout', 'operations'), getProducts);
   api.post('/products', allowRoles('operations'), express.json({ limit: '64kb' }), postProduct);
-  api.use('/products', productError);
-  api.get('/inventory', allowRoles('checkout', 'operations'));
-  api.get('/inventory/low-stock', allowRoles('operations'));
-  api.get('/inventory/movements', allowRoles('operations'));
-  api.post('/inventory/restock', allowRoles('operations'));
+  api.get('/inventory', allowRoles('checkout', 'operations'), inventory.getBalance);
+  api.get('/inventory/low-stock', allowRoles('operations'), inventory.getLowStock);
+  api.get('/inventory/movements', allowRoles('operations'), inventory.getMovements);
+  api.post('/inventory/restock', allowRoles('operations'), express.json({ limit: '64kb' }), inventory.restock);
   api.use('/orders', allowRoles('checkout'));
   api.use('/reports', allowRoles('reporting'));
   api.use('/forecasts', allowRoles('reporting'));
+  api.use(handleError);
 
   return app;
 }

@@ -3,7 +3,7 @@
 StockFlow will track stock and orders across warehouses for one store.
 The project includes the Express server, two internal probes and PostgreSQL
 migrations with sample categories and warehouses. Service authentication and
-permissions protect the product creation and listing endpoints.
+permissions protect the product and inventory endpoints.
 
 ## Run with Node.js
 
@@ -46,7 +46,7 @@ clear the old value and restart again.
 
 All `/api/v1` requests require a token. Missing or invalid tokens return 401.
 A valid token without permission returns 403. Both responses include a request
-ID. Only the product endpoints currently have business handlers.
+ID. Product and inventory endpoints are available.
 The internal probes `/health` and `/ready` do not require credentials.
 
 ## Product APIs
@@ -90,9 +90,48 @@ to get the next page. A null cursor means the list is complete.
 }
 ```
 
-To include the PostgreSQL integration test in `npm test`, set `TEST_DATABASE_URL`
-in the shell to the application connection for a migrated, seeded database
-whose name ends in `_test`. The test rolls back the inserted products.
+## Inventory APIs
+
+Use the warehouse ID from the seed output and a registered product SKU.
+Checkout and operations can check a balance. Only operations can use the
+other three inventory endpoints.
+
+| Request | Result |
+| --- | --- |
+| `GET /api/v1/inventory?warehouseId=1&sku=KB-01` | Current quantity and last update time |
+| `POST /api/v1/inventory/restock` | Receipt ID and balance after the delivery |
+| `GET /api/v1/inventory/low-stock?warehouseId=1&threshold=5` | Products with five or fewer units |
+| `GET /api/v1/inventory/movements?warehouseId=1&sku=KB-01` | Movement history for this product and warehouse |
+
+Until the first receipt, a registered product has quantity zero and a null
+`updatedAt`. It appears in low-stock results. Unknown warehouses or SKUs return
+404. Both lists use `items`, `nextCursor`, `afterId` and `limit` like the products
+endpoint. Low stock uses product IDs and movements use movement IDs.
+
+Record one delivery line after the goods arrive. Use a unique, nonblank
+reference of up to 128 characters and an integer quantity from 1 to 10,000.
+
+```http
+POST /api/v1/inventory/restock
+Authorization: Bearer <operations-token>
+Content-Type: application/json
+
+{"receiptRef":"DEL-001-1","warehouseId":"1","sku":"KB-01","quantity":10}
+```
+
+The first request returns 201 with a response such as
+`{"receiptId":"1","balanceAfter":10}`. If the response is lost, resend the
+same body. A replay returns 200 with the original balance, even after later
+deliveries. Reusing a reference for a different delivery returns 409
+with code `RECEIPT_CONFLICT`.
+
+## Integration tests
+
+To run PostgreSQL integration tests with `npm test`, set `TEST_DATABASE_URL`
+in the shell to the application connection for a disposable, migrated and
+seeded database whose name ends in `_test`. The product test rolls back its
+inserts. The inventory test commits uniquely named test records to verify
+concurrent writes across connections. Those records remain in the test database.
 
 ## Run the local stack
 
