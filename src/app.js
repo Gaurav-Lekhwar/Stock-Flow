@@ -6,6 +6,7 @@ import { handleError } from './middleware/errors.js';
 import * as inventory from './modules/inventory/inventory.controller.js';
 import * as orders from './modules/orders/order.controller.js';
 import * as reports from './modules/reports/report.controller.js';
+import { getRestockForecast } from './modules/forecasts/forecast.controller.js';
 
 export function createApp(pool, tokens = new Map(), logger, redis = null) {
   const app = express();
@@ -46,6 +47,7 @@ export function createApp(pool, tokens = new Map(), logger, redis = null) {
   api.get('/reports/sales', reports.getSales);
   api.get('/reports/top-products', reports.getTopProducts);
   api.use('/forecasts', allowRoles('reporting'));
+  api.get('/forecasts/restock', getRestockForecast);
   api.use(handleError);
 
   return app;

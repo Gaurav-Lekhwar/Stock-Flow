@@ -3,7 +3,7 @@
 StockFlow will track stock and orders across warehouses for one store.
 The project includes the Express server, two internal probes and PostgreSQL
 migrations with sample categories and warehouses. Service authentication and
-permissions protect the product, inventory, order and reporting endpoints.
+permissions protect the product, inventory, order, reporting and forecast endpoints.
 
 ## Run with Node.js
 
@@ -46,7 +46,7 @@ clear the old value and restart again.
 
 All `/api/v1` requests require a token. Missing or invalid tokens return 401.
 A valid token without permission returns 403. Both responses include a request
-ID. Product, inventory, order and reporting endpoints are available.
+ID. Product, inventory, order, reporting and forecast endpoints are available.
 The internal probes `/health` and `/ready` do not require credentials.
 
 ## Product APIs
@@ -239,6 +239,70 @@ cancellations change the cache generation so the next read gets fresh totals.
 Redis commands time out after 200 ms. If Redis is unavailable, reports use
 PostgreSQL and checkout can continue. If invalidation fails, a cached result
 can remain stale until it expires.
+
+## Demand forecasting and restock recommendations
+
+Use the reporting token to request a seven-day forecast for one warehouse
+and SKU. The optional `safetyStock` buffer defaults to zero and accepts whole
+numbers from 0 to 10,000.
+
+```http
+GET /api/v1/forecasts/restock?warehouseId=1&sku=KB-01&safetyStock=4
+Authorization: Bearer <reporting-token>
+```
+
+For example, if 56 units sold in the last 14 days, the average is four per day.
+Seven days of demand plus four buffer units minus 12 on hand gives 20 units
+to restock.
+
+```json
+{
+  "sku": "KB-01",
+  "warehouseId": "1",
+  "asOf": "2026-12-21T08:00:00.000Z",
+  "historyDays": 28,
+  "horizonDays": 7,
+  "method": "BASELINE",
+  "forecastUnits": 28,
+  "onHand": 12,
+  "safetyStock": 4,
+  "suggestedUnits": 20,
+  "baselineMae": null,
+  "regressionMae": null,
+  "explanation": "Expected sales of 28 plus 4 buffer units minus 12 available."
+}
+```
+
+The API reads stock and gross units sold from one PostgreSQL snapshot. It
+counts SALE movements, including sales later cancelled. Returns affect the
+current balance separately. Days without sales count as zero. The first
+receipt day and today are excluded. No customer details, Redis data or
+external AI services are used.
+
+| Complete UTC days | Method |
+| --- | --- |
+| 0–13 | `INSUFFICIENT_HISTORY` with null forecast and recommendation |
+| 14–55 | `BASELINE` uses the last 14 days' average times seven |
+| 56 or more | Compare both methods using the most recent 56 complete days |
+
+Linear regression fits a straight line to the last 28 daily totals. It
+predicts seven days, clips negative daily values to zero, then rounds the
+weekly sum up. Both methods are tested at days 28, 35, 42 and 49, using only
+earlier sales to predict the following week. Mean absolute error (MAE) is
+the average number of units each prediction missed by. Regression must have
+a lower MAE to win. Ties go to the baseline.
+
+Synthetic examples from the tests
+
+| Sales history | Baseline MAE | Regression MAE | Selected weekly forecast |
+| --- | ---: | ---: | --- |
+| 56 days at four units per day | 0 | 0 | Baseline, 28 units |
+| 56 days rising from one to 56 units | 73 | 0 | Linear regression, 420 units |
+
+A zero suggestion means stock covers demand and the buffer. A null suggestion
+means more history is needed. Stockouts can hide demand and promotions can
+distort short trends. Review incoming deliveries and lead times before buying.
+The endpoint never orders goods or changes stock.
 
 ## Integration tests
 
